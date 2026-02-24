@@ -1,0 +1,73 @@
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * Core Philosophy: 
+     * Owner: owner@diyaar.app or role == 'owner'
+     * Admin: admin@diyaar.app or role == 'admin'
+     */
+
+    // --- Helper Functions ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn() && (
+        request.auth.token.email.lower() == 'owner@diyaar.app' ||
+        get(/databases/$(database)/documents/user_profiles/$(request.auth.uid)).data.role == 'owner'
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email.lower() == 'admin@diyaar.app' ||
+        get(/databases/$(database)/documents/user_profiles/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isStaff() {
+      return isOwner() || isAdmin();
+    }
+
+    function isUser(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Collection Rules ---
+
+    match /user_profiles/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isStaff();
+      allow create: if isUser(userId);
+      allow update: if isUser(userId) || isOwner();
+      allow delete: if isOwner();
+    }
+
+    match /companies/{companyId} {
+      allow get, list: if true;
+      allow create, delete: if isOwner();
+      allow update: if isStaff();
+    }
+
+    match /companies/{companyId}/services/{serviceId} {
+      allow get, list: if true;
+      allow create, update, delete: if isStaff();
+    }
+
+    match /companies/{companyId}/services/{serviceId}/packages/{packageId} {
+      allow get, list: if true;
+      allow create, update, delete: if isStaff();
+    }
+
+    match /orders/{orderId} {
+      allow create: if isSignedIn();
+      allow get, list: if isStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isStaff();
+      allow delete: if isOwner();
+    }
+  }
+}
